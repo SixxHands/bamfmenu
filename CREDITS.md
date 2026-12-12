@@ -2,6 +2,10 @@
 
 Code in this repository is licensed under the GNU General Public License v3.0 (see [LICENSE](LICENSE)). Separate third-party data files listed below keep their own licenses and are not relicensed under GPL-3.0.
 
+## Bundled Main Menu Splash and Background
+- **Autumonapia** ([YouTube](https://www.youtube.com/@autumnonapia), [Spotify](https://open.spotify.com/)) created the main menu background!
+- Main menu spashes are from the rest of BAMF!
+
 ## DOOM Engine and Shareware WAD
 
 - **Mocha Doom (`tools/doom-spike/`, `earlywindow/libs/mochadoom.jar`)**: GNU GPLv3. Originally based on Doom by id Software (1993-1996), ported to Java by Velktron / Maes and maintained in `vanilla-mocha-doom` by Gabor Bata. Full license text is in `earlywindow/src/main/resources/doom/MOCHADOOM-LICENSE.txt` and `tools/doom-spike/LICENSE.TXT`.
