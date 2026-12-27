@@ -786,7 +786,8 @@ public final class Reconciler {
                                 claim(owners, "service", svc, owner);
                             }
                         }
-                    } catch (IOException ignored) {
+                    } catch (IOException unreadable) {
+                        System.out.println("[updater] duplicate-mod check skipped " + path + ": " + unreadable);
                     }
                 }
             }

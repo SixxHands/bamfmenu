@@ -542,7 +542,9 @@ public final class SyncCore {
             Files.createDirectories(marker.getParent());
             Files.writeString(marker, dead.getMessage());
             lastSync(dir, "", "token-dead", "update polling disabled (github token dead)");
-        } catch (IOException ignored) {
+        } catch (IOException unwritable) {
+            System.out.println("[updater] the token-dead marker was not written (" + unwritable
+                    + "), so the next boot polls github with the same token again");
         }
     }
 
@@ -572,19 +574,35 @@ public final class SyncCore {
             Path p = dir.resolve(".bamfos-updater").resolve("release-notes.json");
             Files.createDirectories(p.getParent());
             Files.writeString(p, JsonWriter.write(root), StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
+        } catch (IOException unwritable) {
             // caching release notes is optional; don't fail sync if it errors
+            System.out.println("[updater] release notes were not cached: " + unwritable);
         }
     }
 
     /** Caches the applied manifest verbatim so UpdaterOps can build the optional-mods page offline
      *  without duplicating category data in the ledger. */
     private static void cacheManifest(Path dir, String manifestJson) {
+        Path cache = dir.resolve(".bamfos-updater").resolve("manifest-current.json");
         try {
-            Files.writeString(dir.resolve(".bamfos-updater").resolve("manifest-current.json"),
-                    manifestJson, StandardCharsets.UTF_8);
-        } catch (IOException ignored) {
+            writeAtomic(cache, manifestJson);
+        } catch (IOException unwritable) {
+            String pageText;
+            try {
+                Files.deleteIfExists(cache);
+                pageText = "the optional mods page stays empty until the next sync";
+            } catch (IOException stuck) {
+                pageText = "the optional mods page shows the previous manifest, which could not be removed (" + stuck + ")";
+            }
+            System.out.println("[updater] manifest cache was not written (" + unwritable + "); " + pageText);
         }
+    }
+
+    private static void writeAtomic(Path file, String text) throws IOException {
+        Files.createDirectories(file.getParent());
+        Path temporaryFile = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(temporaryFile, text, StandardCharsets.UTF_8);
+        Files.move(temporaryFile, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
     /** Returns the result field from last-sync.json, or "" if missing or unreadable. */
@@ -630,11 +648,12 @@ public final class SyncCore {
             root.put("summary", summary); // Short summary line that the watchdog copies into logs/latest.log.
             // Keep file failures separate from self-update staging so diagnostics can tell them apart.
             root.put("held", held);
-            Files.writeString(dir.resolve(".bamfos-updater").resolve("last-sync.json"),
-                    JsonWriter.write(root), StandardCharsets.UTF_8);
-        } catch (IOException | RuntimeException ignored) {
+            writeAtomic(dir.resolve(".bamfos-updater").resolve("last-sync.json"), JsonWriter.write(root));
+        } catch (IOException | RuntimeException unwritable) {
             // catch RuntimeException too since recordFailure runs inside a catch block and shouldn't escape
             // and crash boot
+            System.out.println("[updater] last-sync.json was not updated to '" + result + "' (" + unwritable
+                    + "); the BIOS and the repair check still read the previous sync result");
         }
     }
 

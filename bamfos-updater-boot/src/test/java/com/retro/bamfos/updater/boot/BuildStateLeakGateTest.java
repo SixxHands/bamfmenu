@@ -18,6 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 // Checks Gradle's .gradle/ build cache so raw tokens never leak into executionHistory.bin (which git ignores).
 class BuildStateLeakGateTest {
 
+    private static final long MAX_SCANNED_BYTES = Integer.MAX_VALUE / 2;
+
     /** Same token patterns as TokenLeakGateTest so both gates check the exact same formats. */
     private static final Pattern TOKEN_SHAPED = Pattern.compile(
             "gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}");
@@ -32,13 +34,16 @@ class BuildStateLeakGateTest {
         Files.walkFileTree(state, new SimpleFileVisitor<Path>() {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                if (attrs.size() > MAX_SCANNED_BYTES) {
+                    return FileVisitResult.CONTINUE;
+                }
                 try {
                     // latin-1 decodes arbitrary bytes without throwing so binary files like executionHistory.bin still get scanned
                     String text = new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
                     if (TOKEN_SHAPED.matcher(text).find()) {
                         hits.add(state.relativize(file).toString());
                     }
-                } catch (IOException | OutOfMemoryError unreadable) {
+                } catch (IOException unreadable) {
                     // a lock file the daemon keeps, or something too big to hold in one string. Skipping it
                     // is right: this gate is about what the build WROTE, not about reading every byte
                 }

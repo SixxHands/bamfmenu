@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -296,17 +297,23 @@ public final class OsuManiaImport {
                 Files.write(temp, src.mp3Bytes);
                 mp3 = temp;
             }
-            boolean ok = mp3 != null && transcode(ffmpeg, mp3, dir.resolve(id + ".ogg"));
+            Optional<TranscodeFailure> transcodeFailure = mp3 == null
+                    ? Optional.of(new TranscodeFailure("no .mp3 data to read"))
+                    : transcode(ffmpeg, mp3, dir.resolve(id + ".ogg"));
             if (temp != null) {
                 try {
                     Files.deleteIfExists(temp);
-                } catch (Exception ignored) {
+                } catch (IOException stuck) {
+                    System.err.println("[bamfmenu] osu import could not delete its temp file " + temp + ": " + stuck);
                 }
             }
-            if (ok) {
+            if (transcodeFailure.isEmpty()) {
                 return new String[]{id + ".ogg", "transcoded .mp3 -> " + id + ".ogg via ffmpeg (ready to play)"};
             }
-            return new String[]{null, ".mp3 transcode FAILED via ffmpeg -- convert it to .ogg manually + drop it in"};
+            String reason = transcodeFailure.get().reason();
+            System.err.println("[bamfmenu] osu import of " + id + " could not transcode its .mp3: " + reason);
+            return new String[]{null, ".mp3 transcode FAILED via ffmpeg (" + reason
+                    + ") -- convert it to .ogg manually + drop it in"};
         }
         return new String[]{null, "none found -- drop a song.ogg into the folder"};
     }
@@ -337,7 +344,11 @@ public final class OsuManiaImport {
                 if (p.waitFor() == 0) {
                     return c;
                 }
-            } catch (Exception ignored) {
+            } catch (IOException notRunnable) {
+                continue;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return null;
             }
         }
         return null;
@@ -361,18 +372,22 @@ public final class OsuManiaImport {
             for (int i = vers.size() - 1; i >= 0; i--) {
                 out.add(vers.get(i).toString());
             }
-        } catch (Exception ignored) {
+        } catch (IOException unreadable) {
+            System.err.println("[bamfmenu] could not list " + appsDir + " for CapCut's ffmpeg: " + unreadable);
         }
         return out;
     }
 
+    record TranscodeFailure(String reason) {}
+
     /* Transcode to OGG/Vorbis, dropping any embedded cover-art stream. Tries libvorbis (best quality); falls back
-       to the native 'vorbis' encoder (e.g. CapCut's ffmpeg has no libvorbis). Returns success. */
-    private static boolean transcode(String ffmpeg, Path mp3, Path dest) {
+       to the native 'vorbis' encoder (e.g. CapCut's ffmpeg has no libvorbis). */
+    static Optional<TranscodeFailure> transcode(String ffmpeg, Path mp3, Path dest) {
         String[][] codecs = {
                 {"-c:a", "libvorbis", "-q:a", "5"},
                 {"-c:a", "vorbis", "-strict", "-2", "-b:a", "192k"},
         };
+        String lastFailure = "ffmpeg did not run";
         for (String[] codec : codecs) {
             try {
                 List<String> cmd = new ArrayList<>();
@@ -386,14 +401,25 @@ public final class OsuManiaImport {
                 }
                 cmd.add(dest.toString());
                 Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-                p.getInputStream().readAllBytes(); // drain ffmpeg's progress output
-                if (p.waitFor() == 0 && Files.exists(dest) && Files.size(dest) > 0) {
-                    return true;
+                String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8); // drain ffmpeg's progress output
+                int exitCode = p.waitFor();
+                if (exitCode == 0 && Files.exists(dest) && Files.size(dest) > 0) {
+                    return Optional.empty();
                 }
-            } catch (Exception ignored) {
+                lastFailure = codec[1] + " exited " + exitCode + ": " + readLastLine(output);
+            } catch (IOException cannotRun) {
+                lastFailure = codec[1] + ": " + cannotRun;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return Optional.of(new TranscodeFailure("interrupted while ffmpeg was running"));
             }
         }
-        return false;
+        return Optional.of(new TranscodeFailure(lastFailure));
+    }
+
+    private static String readLastLine(String output) {
+        String[] lines = output.strip().split("\\R");
+        return lines.length == 0 || lines[lines.length - 1].isBlank() ? "no output" : lines[lines.length - 1].strip();
     }
 
     private static void writeChart(Path dir, String token, Diff d) throws IOException {

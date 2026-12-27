@@ -22,7 +22,7 @@ public final class BootShot {
         String name = args[2];
         String busFile = args[3];
         String keys = args[4];
-        new File(outDir).mkdirs();
+        Files.createDirectories(Path.of(outDir));
 
         // write bus entries after initialize() since UpdaterFeed truncates the file in its constructor
         Path bus = Path.of(gameDir, ".bamfos-updater", "bus.log");

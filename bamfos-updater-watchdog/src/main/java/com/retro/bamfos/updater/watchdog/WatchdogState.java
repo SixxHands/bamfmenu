@@ -15,14 +15,11 @@ import java.util.Properties;
 // Storm-guard state persistence and clamped config reads (kept MC-free so JUnit tests can pin timestamps and bounds directly).
 final class WatchdogState {
 
-    static Properties load(Path dir) {
+    static Properties load(Path dir) throws IOException {
         Properties p = new Properties();
-        try {
-            Path f = dir.resolve(".bamfos-updater").resolve("watchdog-state.properties");
-            if (Files.isRegularFile(f)) {
-                p.load(new StringReader(Files.readString(f, StandardCharsets.UTF_8)));
-            }
-        } catch (IOException ignored) {
+        Path f = dir.resolve(".bamfos-updater").resolve("watchdog-state.properties");
+        if (Files.isRegularFile(f)) {
+            p.load(new StringReader(Files.readString(f, StandardCharsets.UTF_8)));
         }
         return p;
     }

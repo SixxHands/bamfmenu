@@ -235,10 +235,18 @@ public final class PortHold {
                 out.flush();
                 hangUpAfterHim(s, in);
             }
-        } catch (IOException | RuntimeException halfSpoken) {
+        } catch (IOException halfSpoken) {
             // Ignore scanners, legacy 0xFE pings, and early disconnects.
+        } catch (RuntimeException malformed) {
+            if (!reportedMalformedPing) {
+                reportedMalformedPing = true;
+                System.out.println("[updater] a ping from " + client.getRemoteSocketAddress()
+                        + " failed (" + malformed + "); later failures of this kind are not logged");
+            }
         }
     }
+
+    private volatile boolean reportedMalformedPing;
 
     /** Sends status response and pong, then waits for the client to close (see hangUpAfterHim). */
     private void serveStatus(Socket s, InputStream in, OutputStream out) throws IOException {

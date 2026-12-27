@@ -31,6 +31,7 @@ import com.retro.bamfmenu.early.core.rhythm.registry.SongRegistry;
 import com.retro.bamfmenu.early.core.secret.api.SecretContext;
 import com.retro.bamfmenu.early.core.secret.registry.SecretRegistry;
 import com.retro.bamfmenu.early.bios.state.BiosCache;
+import com.retro.bamfmenu.early.bios.state.BiosCacheHandler;
 import com.retro.bamfmenu.early.bios.modes.editor.EditorScreen;
 import com.retro.bamfmenu.early.bios.transition.impl.LeadIn;
 import net.neoforged.fml.earlydisplay.ElementShader;
@@ -63,6 +64,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.Executors;
@@ -672,24 +674,31 @@ public class TerminalWindowProvider implements ImmediateWindowProvider {
        config folder and not a plaintext file a player edits in Notepad. Read once at startup; written
        whenever something changes. BiosCache migrates the old plaintext config on first run. The in-memory
        shape stays java.util.Properties so this load/save logic is unchanged apart from the source/sink. */
+    private BiosCacheHandler biosCacheHandler;
+
     private void loadBiosConfig() {
-        try {
-            Properties props = BiosCache.load(gameDir);
-            blueTheme = Boolean.parseBoolean(props.getProperty("blue", "false"));
-            safeForRetro = Boolean.parseBoolean(props.getProperty("safeForRetro", "false"));
-            gameBeaten = Boolean.parseBoolean(props.getProperty("gameBeaten", "false"));
-            biosAchievement = Boolean.parseBoolean(props.getProperty("biosAchievement", "false"));
-            tetrisHighScore = parseInt(props.getProperty("tetrisHighScore", "0"), 0);
-            volume = Math.max(0, Math.min(100, parseInt(props.getProperty("volume", "100"), 100)));
+        biosCacheHandler = new BiosCacheHandler(gameDir);
+        BiosCache.BiosCacheLoadResult loadResult = biosCacheHandler.load();
+        if (loadResult instanceof BiosCache.BiosCacheFailure failure) {
+            System.err.println("[bamfmenu] BIOS settings in " + failure.file() + " could not be read ("
+                    + failure.reason() + "); the BIOS runs on defaults and leaves the file untouched until Reset Cache");
+        } else if (loadResult instanceof BiosCache.BiosCacheData data) {
+            Map<String, String> settings = data.settings();
+            blueTheme = Boolean.parseBoolean(settings.getOrDefault("blue", "false"));
+            safeForRetro = Boolean.parseBoolean(settings.getOrDefault("safeForRetro", "false"));
+            gameBeaten = Boolean.parseBoolean(settings.getOrDefault("gameBeaten", "false"));
+            biosAchievement = Boolean.parseBoolean(settings.getOrDefault("biosAchievement", "false"));
+            tetrisHighScore = parseInt(settings.getOrDefault("tetrisHighScore", "0"), 0);
+            volume = Math.max(0, Math.min(100, parseInt(settings.getOrDefault("volume", "100"), 100)));
             // Data-driven: load every "rhythmHigh.<id>.<token>" key directly (so built-in AND user/imported songs
             // with any difficulty token persist). A single-segment "rhythmHigh.<id>" is a pre-difficulty legacy
             // score -> migrate it to that song's Normal.
-            for (String pk : props.stringPropertyNames()) {
+            for (String pk : settings.keySet()) {
                 if (!pk.startsWith("rhythmHigh.")) {
                     continue;
                 }
                 String key = pk.substring("rhythmHigh.".length());
-                int sc = parseInt(props.getProperty(pk, "0"), 0);
+                int sc = parseInt(settings.getOrDefault(pk, "0"), 0);
                 if (sc <= 0) {
                     continue;
                 }
@@ -697,41 +706,37 @@ public class TerminalWindowProvider implements ImmediateWindowProvider {
                     rhythmHigh.putIfAbsent(key + "." + Difficulty.NORMAL.token, sc); // legacy per-song score -> Normal
                 } else {
                     rhythmHigh.put(key, sc);
-                    int pct = parseInt(props.getProperty("rhythmPerf." + key, "0"), 0);
+                    int pct = parseInt(settings.getOrDefault("rhythmPerf." + key, "0"), 0);
                     if (pct > 0) {
                         rhythmPerf.put(key, pct);
                     }
                 }
             }
             for (int i = 0; i < laneKeys.length; i++) {
-                laneKeys[i] = parseInt(props.getProperty("key" + i, Integer.toString(laneKeys[i])), laneKeys[i]);
+                laneKeys[i] = parseInt(settings.getOrDefault("key" + i, Integer.toString(laneKeys[i])), laneKeys[i]);
             }
-        } catch (Throwable ignored) {
         }
     }
 
     private void saveBiosConfig() {
-        try {
-            Properties props = new Properties();
-            props.setProperty("blue", Boolean.toString(blueTheme));
-            props.setProperty("safeForRetro", Boolean.toString(safeForRetro));
-            props.setProperty("gameBeaten", Boolean.toString(gameBeaten));
-            props.setProperty("biosAchievement", Boolean.toString(biosAchievement));
-            props.setProperty("tetrisHighScore", Integer.toString(tetrisHighScore));
-            props.setProperty("volume", Integer.toString(volume));
-            for (var e : rhythmHigh.entrySet()) { // iterate the live map -> persists ALL scores (built-in + user songs)
-                int sc = e.getValue() != null ? e.getValue() : 0;
-                if (sc > 0) {
-                    props.setProperty("rhythmHigh." + e.getKey(), Integer.toString(sc));
-                    props.setProperty("rhythmPerf." + e.getKey(), Integer.toString(rhythmPerf.getOrDefault(e.getKey(), 0)));
-                }
+        Properties props = new Properties();
+        props.setProperty("blue", Boolean.toString(blueTheme));
+        props.setProperty("safeForRetro", Boolean.toString(safeForRetro));
+        props.setProperty("gameBeaten", Boolean.toString(gameBeaten));
+        props.setProperty("biosAchievement", Boolean.toString(biosAchievement));
+        props.setProperty("tetrisHighScore", Integer.toString(tetrisHighScore));
+        props.setProperty("volume", Integer.toString(volume));
+        for (var e : rhythmHigh.entrySet()) { // iterate the live map -> persists ALL scores (built-in + user songs)
+            int sc = e.getValue() != null ? e.getValue() : 0;
+            if (sc > 0) {
+                props.setProperty("rhythmHigh." + e.getKey(), Integer.toString(sc));
+                props.setProperty("rhythmPerf." + e.getKey(), Integer.toString(rhythmPerf.getOrDefault(e.getKey(), 0)));
             }
-            for (int i = 0; i < laneKeys.length; i++) {
-                props.setProperty("key" + i, Integer.toString(laneKeys[i]));
-            }
-            BiosCache.save(gameDir, props); // obfuscated binary under BAMFOS/cache, not config/*.properties
-        } catch (Throwable ignored) {
         }
+        for (int i = 0; i < laneKeys.length; i++) {
+            props.setProperty("key" + i, Integer.toString(laneKeys[i]));
+        }
+        biosCacheHandler.didSave(props); // obfuscated binary under BAMFOS/cache, not config/*.properties
     }
 
     // window creation (main thread; the context is NOT made current here)
@@ -2457,7 +2462,7 @@ public class TerminalWindowProvider implements ImmediateWindowProvider {
             /* Reset the cache: drop the stored blob AND return every persisted field to its factory default,
                so the reset is total (the jukebox re-locks, the achievement re-locks, scores clear,
                theme/dev-mode/volume/keybinds revert), not a partial wipe that leaves you "still recovered". */
-            BiosCache.delete(gameDir);
+            biosCacheHandler.reset();
             gameBeaten = false; // re-lock Select Song + the achievement gate (the one that used to survive)
             biosAchievement = false;
             tetrisHighScore = 0;

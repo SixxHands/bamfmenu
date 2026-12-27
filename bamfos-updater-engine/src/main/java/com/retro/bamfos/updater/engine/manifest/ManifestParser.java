@@ -20,6 +20,10 @@ public final class ManifestParser {
         public ManifestError(String message) {
             super(message);
         }
+
+        public ManifestError(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 
     public static final class SchemaTooNew extends ManifestError {
@@ -39,7 +43,7 @@ public final class ManifestParser {
         try {
             root = MiniJson.parse(json);
         } catch (MiniJson.JsonError e) {
-            throw new ManifestError("manifest is not valid JSON: " + e.getMessage());
+            throw new ManifestError("manifest is not valid JSON: " + e.getMessage(), e);
         }
         Map<String, Object> m = obj(root, "manifest");
 
@@ -106,7 +110,7 @@ public final class ManifestParser {
         try {
             PathGuard.validate(path);
         } catch (PathGuard.BadPath bp) {
-            throw new ManifestError(at + ".path: " + bp.getMessage());
+            throw new ManifestError(at + ".path: " + bp.getMessage(), bp);
         }
 
         String sha = reqStr(e, "sha256", at);
@@ -167,7 +171,7 @@ public final class ManifestParser {
                 try {
                     PathGuard.validate(inner);
                 } catch (PathGuard.BadPath bp) {
-                    throw new ManifestError(at + ".inner: " + bp.getMessage());
+                    throw new ManifestError(at + ".inner: " + bp.getMessage(), bp);
                 }
                 // Optional release backref on release-zip (same as release-asset) so unchanged data zips aren't
                 // re-uploaded. This reader must ship before release.py emits the field (via engine_schema_support).

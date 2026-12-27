@@ -65,12 +65,14 @@ public final class BootRestore {
             // leave marker file so the next boot retries the swap
             LOGGER.error("[BAMFRESTORE] REFUSING TO BOOT: {}", halt.getMessage());
             throw halt;
-        } catch (Throwable t) {
+        } catch (IOException | RuntimeException t) {
             // whatever else broke, the world is still in place, so boot it
             LOGGER.error("[BAMFRESTORE] rollback failed unexpectedly, booting the world as it is", t);
             try {
                 park(gameDir.resolve(MARKER), gameDir, t.toString());
-            } catch (IOException ignored) {
+            } catch (IOException stuck) {
+                LOGGER.error("[BAMFRESTORE] could not park the marker {}, so the rollback runs again next boot;"
+                        + " delete it to stop that", gameDir.resolve(MARKER), stuck);
             }
         }
     }

@@ -49,6 +49,8 @@ public final class EmbeddedToken {
             }
             return new String(raw, StandardCharsets.ISO_8859_1);
         } catch (IOException | RuntimeException notReadable) {
+            System.out.println("[updater] embedded github token in " + shimJar.getFileName()
+                    + " could not be read (" + notReadable + "); polling continues without it");
             return ""; // catch any jar/zip read error so a corrupt shim just skips the embedded token instead of crashing boot
         }
     }

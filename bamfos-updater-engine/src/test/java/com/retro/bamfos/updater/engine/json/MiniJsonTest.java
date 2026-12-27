@@ -1,10 +1,13 @@
 package com.retro.bamfos.updater.engine.json;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -35,5 +38,17 @@ class MiniJsonTest {
     @Test
     void aUnicodeDigitIsNotAHexDigit() {
         assertThrows(MiniJson.JsonError.class, () -> MiniJson.parse("{\"k\":\"\\u\uff13\uff13\uff13\uff13\"}"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"256, true", "257, false", "100000, false"})
+    void nestingParsesUpToTheDepthCapAndIsAJsonErrorPastIt(int depth, boolean parses) {
+        String nestedJson = "[".repeat(depth) + "]".repeat(depth);
+
+        if (parses) {
+            assertInstanceOf(java.util.List.class, MiniJson.parse(nestedJson));
+        } else {
+            assertThrows(MiniJson.JsonError.class, () -> MiniJson.parse(nestedJson));
+        }
     }
 }

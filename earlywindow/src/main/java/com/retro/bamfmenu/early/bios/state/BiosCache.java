@@ -2,11 +2,15 @@ package com.retro.bamfmenu.early.bios.state;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Properties;
 
 /* Persistence for the BIOS's saved state (unlocks, the Recovery/achievement flags, the Safe-For-Retro
@@ -47,46 +51,75 @@ public final class BiosCache {
         return Paths.get(gameDir, "config", "bamfos_bios.properties");
     }
 
-    /* Read the saved state. Returns an empty Properties (all defaults) if nothing is stored yet or the
-       file is unreadable/foreign. Migrates the old plaintext config on first run. Best-effort. */
-    public static Properties load(String gameDir) {
-        Properties props = new Properties();
-        try {
-            Path f = cacheFile(gameDir);
-            if (Files.exists(f)) {
-                byte[] plain = decode(Files.readAllBytes(f));
-                if (plain != null) {
-                    props.load(new ByteArrayInputStream(plain));
-                }
-                return props;
-            }
-            /* Migration: import the pre-refactor plaintext file once, write the cache, delete the old. */
-            Path old = legacyFile(gameDir);
-            if (Files.exists(old)) {
-                try (InputStream in = Files.newInputStream(old)) {
-                    props.load(in);
-                }
-                save(gameDir, props);
-                try {
-                    Files.deleteIfExists(old);
-                } catch (Throwable ignored) {
-                }
-            }
-        } catch (Throwable ignored) {
+    public sealed interface BiosCacheLoadResult permits BiosCacheData, BiosCacheFailure {}
+
+    public record BiosCacheData(Map<String, String> settings) implements BiosCacheLoadResult {
+        public BiosCacheData {
+            settings = Map.copyOf(settings);
         }
-        return props;
+    }
+
+    public record BiosCacheFailure(Path file, String reason) implements BiosCacheLoadResult {}
+
+    /* Read the saved state. Migrates the old plaintext config on first run. */
+    public static BiosCacheLoadResult load(String gameDir) {
+        Properties properties = new Properties();
+        Path file = cacheFile(gameDir);
+        try {
+            if (Files.exists(file)) {
+                byte[] plain = decode(Files.readAllBytes(file));
+                if (plain == null) {
+                    return new BiosCacheFailure(file, "the file does not start with the BIOS cache header");
+                }
+                properties.load(new ByteArrayInputStream(plain));
+                return new BiosCacheData(copySettings(properties));
+            }
+        } catch (IOException | IllegalArgumentException unreadable) {
+            return new BiosCacheFailure(file, unreadable.toString());
+        }
+        /* Migration: import the pre-refactor plaintext file once, write the cache, delete the old. */
+        Path old = legacyFile(gameDir);
+        if (!Files.exists(old)) {
+            return new BiosCacheData(copySettings(properties));
+        }
+        try (InputStream in = Files.newInputStream(old)) {
+            properties.load(in);
+        } catch (IOException | IllegalArgumentException unreadable) {
+            return new BiosCacheFailure(old, unreadable.toString());
+        }
+        if (didSave(gameDir, properties)) {
+            try {
+                Files.deleteIfExists(old);
+            } catch (IOException stuck) {
+                System.err.println("[bamfmenu] migrated BIOS settings but could not delete " + old + ": " + stuck);
+            }
+        }
+        return new BiosCacheData(copySettings(properties));
+    }
+
+    private static Map<String, String> copySettings(Properties properties) {
+        Map<String, String> settings = new HashMap<>();
+        for (String key : properties.stringPropertyNames()) {
+            settings.put(key, properties.getProperty(key));
+        }
+        return settings;
     }
 
     /* Write the saved state as the obfuscated binary blob (creating BAMFOS/cache on first save). */
-    public static void save(String gameDir, Properties props) {
+    public static boolean didSave(String gameDir, Properties properties) {
+        Path dir = cacheDir(gameDir);
+        Path temporaryFile = dir.resolve(CACHE_FILE + ".tmp");
         try {
             ByteArrayOutputStream text = new ByteArrayOutputStream();
-            props.store(text, "BAMFOS"); // serialized to a byte buffer, then scrambled below
-            byte[] blob = encode(text.toByteArray());
-            Path dir = cacheDir(gameDir);
+            properties.store(text, "BAMFOS"); // serialized to a byte buffer, then scrambled below
             Files.createDirectories(dir);
-            Files.write(dir.resolve(CACHE_FILE), blob);
-        } catch (Throwable ignored) {
+            Files.write(temporaryFile, encode(text.toByteArray()));
+            Files.move(temporaryFile, dir.resolve(CACHE_FILE), StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+            return true;
+        } catch (IOException unwritable) {
+            System.err.println("[bamfmenu] BIOS settings were not saved to " + dir.resolve(CACHE_FILE) + ": " + unwritable);
+            return false;
         }
     }
 
@@ -94,7 +127,8 @@ public final class BiosCache {
     public static void delete(String gameDir) {
         try {
             Files.deleteIfExists(cacheFile(gameDir));
-        } catch (Throwable ignored) {
+        } catch (IOException stuck) {
+            System.err.println("[bamfmenu] Reset Cache could not delete " + cacheFile(gameDir) + ": " + stuck);
         }
     }
 

@@ -105,7 +105,15 @@ public final class UpdaterFeed {
                 // Clear last boot's bus.log on startup.
                 Files.writeString(busFile, "");
             }
-        } catch (IOException ignored) {
+        } catch (IOException stuck) {
+            String oldLinesText;
+            try {
+                offset = Files.size(busFile);
+                oldLinesText = "its old lines are skipped";
+            } catch (IOException unreadable) {
+                oldLinesText = "its old lines may be read again (" + unreadable + ")";
+            }
+            System.err.println("[bamfmenu] could not clear " + busFile + " (" + stuck + "); " + oldLinesText);
         }
         shimPresent = shimIn(Paths.get(gameDir, "mods"));
         if (!shimPresent) {
@@ -175,8 +183,10 @@ public final class UpdaterFeed {
                 event(text.substring(from, nl));
                 from = nl + 1;
             }
-        } catch (IOException | RuntimeException ignored) {
+        } catch (IOException transientRead) {
             // Ignore transient read errors and retry on the next poll.
+        } catch (RuntimeException badLine) {
+            System.err.println("[bamfmenu] updater status line could not be shown: " + badLine);
         }
     }
 

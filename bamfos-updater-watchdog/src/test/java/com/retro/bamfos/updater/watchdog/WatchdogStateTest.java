@@ -18,7 +18,7 @@ class WatchdogStateTest {
     Path dir;
 
     @Test
-    void stormGuardStatePersistsAndFeedsTheGuard() {
+    void stormGuardStatePersistsAndFeedsTheGuard() throws IOException {
         long saved = 1_000_000_000L;
         WatchdogState.save(dir, "v0.2.6", saved, 1);
         Properties st = WatchdogState.load(dir);
@@ -33,7 +33,7 @@ class WatchdogStateTest {
 
     /** Exercises attempt-count persistence and tag reset through the exact methods BamfosWatchdog calls. */
     @Test
-    void attemptCountPersists_andTurnsTheLapsedCooldownIntoAPermanentHold() {
+    void attemptCountPersists_andTurnsTheLapsedCooldownIntoAPermanentHold() throws IOException {
         long saved = 1_000_000_000L;
         long wayLater = saved + 7L * 60 * 60 * 1000;
         WatchdogState.recordRestart(dir, "v0.2.6", saved, WatchdogBrain.MAX_RESTART_ATTEMPTS - 1);
@@ -48,7 +48,7 @@ class WatchdogStateTest {
 
     /** A new release tag resets the attempt count so servers aren't stuck ignoring a hotfix. */
     @Test
-    void attemptsFor_resetOnANewTag_soAFreshReleaseAlwaysGetsItsRestart() {
+    void attemptsFor_resetOnANewTag_soAFreshReleaseAlwaysGetsItsRestart() throws IOException {
         WatchdogState.save(dir, "v0.2.6", 1_000_000_000L, WatchdogBrain.MAX_RESTART_ATTEMPTS);
         Properties st = WatchdogState.load(dir);
         assertEquals(WatchdogBrain.MAX_RESTART_ATTEMPTS, WatchdogState.attemptsFor(st, "v0.2.6"));
@@ -75,7 +75,15 @@ class WatchdogStateTest {
     }
 
     @Test
-    void absentStateReadsBlank() {
+    void anUnreadableStateFileThrowsInsteadOfReadingAsZeroRestartAttempts() throws IOException {
+        Path state = Files.createDirectories(dir.resolve(".bamfos-updater")).resolve("watchdog-state.properties");
+        Files.write(state, new byte[]{'l', 'a', 's', 't', '=', (byte) 0xC3, (byte) 0x28});
+
+        assertThrows(IOException.class, () -> WatchdogState.load(dir));
+    }
+
+    @Test
+    void absentStateReadsBlank() throws IOException {
         Properties st = WatchdogState.load(dir);
         assertEquals("", st.getProperty("last_target", ""));
         assertEquals(0L, WatchdogState.longProp(st, "last_restart_at"));

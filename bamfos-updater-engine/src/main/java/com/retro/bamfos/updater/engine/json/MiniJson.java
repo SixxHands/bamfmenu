@@ -31,6 +31,8 @@ public final class MiniJson {
     private final String s;
     private final int len;
     private int pos;
+    private int nestingLevel;
+    private static final int MAX_NESTING_LEVELS = 256;
 
     private MiniJson(String s) {
         this.s = s;
@@ -44,14 +46,24 @@ public final class MiniJson {
         }
         char c = s.charAt(pos);
         return switch (c) {
-            case '{' -> object();
-            case '[' -> array();
+            case '{', '[' -> readNested(c);
             case '"' -> string();
             case 't' -> literal("true", Boolean.TRUE);
             case 'f' -> literal("false", Boolean.FALSE);
             case 'n' -> literal("null", null);
             default -> number();
         };
+    }
+
+    private Object readNested(char open) {
+        if (++nestingLevel > MAX_NESTING_LEVELS) {
+            throw new JsonError("nested deeper than " + MAX_NESTING_LEVELS + " levels", pos);
+        }
+        try {
+            return open == '{' ? object() : array();
+        } finally {
+            nestingLevel--;
+        }
     }
 
     private Map<String, Object> object() {

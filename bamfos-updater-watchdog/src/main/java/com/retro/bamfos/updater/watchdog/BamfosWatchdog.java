@@ -220,7 +220,7 @@ public final class BamfosWatchdog {
                 s.executeIfPossible(() -> act(decision, latest, local, pin, attempts));
             }
             return OpsBrain.Reply.ok(OpsBrain.newsReply(latest, local, pin, decision, countdownSeconds));
-        } catch (Throwable t) {
+        } catch (Exception t) {
             LOGGER.warn("[watchdog] poll cycle skipped: {}", t.toString()); // never kill the schedule
             return OpsBrain.Reply.bad("the poll did not finish: " + t);
         }
